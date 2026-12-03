@@ -289,24 +289,53 @@ function obterIniciais(nome) {
   return (primeira + ultima).toUpperCase();
 }
 
+function obterFotoSalva() {
+  const foto = (localStorage.getItem("fotoPerfil") || "").trim();
+
+  // Contas sem foto (e-mail/senha) podem ter "null" ou "undefined" gravado
+  // como texto; isso não é uma imagem válida.
+  if (!foto || foto === "null" || foto === "undefined") {
+    return "";
+  }
+
+  if (/^(data:image\/|https?:\/\/|blob:)/i.test(foto)) {
+    return foto;
+  }
+
+  return "";
+}
+
+function mostrarIniciais() {
+  fotoConfig.removeAttribute("src");
+  fotoConfig.hidden = true;
+  fotoIniciais.hidden = false;
+  fotoIniciais.textContent = obterIniciais(
+    inputNome.value || localStorage.getItem("nomeUsuario"),
+  );
+}
+
 function mostrarFoto() {
-  const foto = localStorage.getItem("fotoPerfil");
+  const foto = obterFotoSalva();
 
   if (foto) {
     fotoConfig.src = foto;
     fotoConfig.hidden = false;
     fotoIniciais.hidden = true;
   } else {
-    fotoConfig.removeAttribute("src");
-    fotoConfig.hidden = true;
-    fotoIniciais.hidden = false;
-    fotoIniciais.textContent = obterIniciais(
-      inputNome.value || localStorage.getItem("nomeUsuario"),
-    );
+    mostrarIniciais();
   }
 
   btnRemoverFoto.hidden = !foto;
 }
+
+// Se a imagem salva não carregar (link quebrado, expirado ou bloqueado),
+// volta para as iniciais em vez de mostrar o ícone de imagem quebrada.
+fotoConfig?.addEventListener("error", () => {
+  if (fotoConfig.getAttribute("src")) {
+    mostrarIniciais();
+    btnRemoverFoto.hidden = true;
+  }
+});
 
 function prepararImagem(arquivo, lado = 256) {
   return new Promise((resolve, reject) => {
