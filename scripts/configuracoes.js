@@ -69,6 +69,14 @@ const btnCancelarExclusao = $("btn-cancelar-exclusao");
 
 let perfilCarregado = false;
 
+// Contas criadas/logadas pelo próprio site (backend) não têm sessão no
+// Firebase. Nesse caso usamos a sessão salva no localStorage.
+let modoLocal = false;
+
+function idUsuarioLocal() {
+  return localStorage.getItem("usuarioId");
+}
+
 if (btnSalvarPerfil) {
   btnSalvarPerfil.disabled = true;
 }
@@ -179,6 +187,38 @@ async function chamarApi(caminho, opcoes = {}) {
   return dados;
 }
 
+async function chamarApiLocal(caminho, opcoes = {}) {
+  const headers = {};
+
+  if (opcoes.body) {
+    headers["Content-Type"] = "application/json";
+  }
+
+  let resposta;
+
+  try {
+    resposta = await fetch(`${API_BASE}${caminho}`, { ...opcoes, headers });
+  } catch {
+    throw new Error("Não foi possível conectar ao servidor.");
+  }
+
+  let dados = {};
+
+  try {
+    dados = await resposta.json();
+  } catch {
+    dados = {};
+  }
+
+  if (!resposta.ok) {
+    throw new Error(
+      dados.erro || dados.detalhes || `Erro inesperado (${resposta.status}).`,
+    );
+  }
+
+  return dados;
+}
+
 function formatarTelefone(valor) {
   const d = String(valor || "")
     .replace(/\D/g, "")
@@ -203,7 +243,9 @@ async function carregarPerfil() {
   mostrarFoto();
 
   try {
-    const dados = await chamarApi("/perfil");
+    const dados = modoLocal
+      ? await chamarApiLocal(`/usuarios/buscar/${idUsuarioLocal()}`)
+      : await chamarApi("/perfil");
 
     inputNome.value = dados.nome || "";
     inputEmail.value = dados.email || "";
@@ -251,10 +293,15 @@ async function salvarPerfil(evento) {
 
   await comCarregamento(btnSalvarPerfil, "Salvando...", async () => {
     try {
-      const dados = await chamarApi("/perfil", {
-        method: "PUT",
-        body: JSON.stringify({ nome, email, telefone }),
-      });
+      const dados = modoLocal
+        ? await chamarApiLocal(`/usuarios/atualizar/${idUsuarioLocal()}`, {
+            method: "PUT",
+            body: JSON.stringify({ nome, email, Telefone: telefone }),
+          })
+        : await chamarApi("/perfil", {
+            method: "PUT",
+            body: JSON.stringify({ nome, email, telefone }),
+          });
 
       localStorage.setItem("nomeUsuario", dados.nome ?? nome);
       localStorage.setItem("emailUsuario", dados.email ?? email);
@@ -647,6 +694,18 @@ async function exportarJson() {
   });
 }
 
+function configurarSegurancaLocal() {
+  camposSenha.hidden = true;
+  avisoSenha.hidden = false;
+
+  const texto = avisoSenha.querySelector("p");
+
+  if (texto) {
+    texto.textContent =
+      "A alteração de senha ainda não está disponível para este tipo de conta.";
+  }
+}
+
 function configurarSeguranca(usuario) {
   const temSenha = usuario.providerData.some(
     (provedor) => provedor.providerId === "password",
@@ -733,6 +792,14 @@ async function atualizarSenha(evento) {
 let focoAnterior = null;
 
 function abrirModalExcluir() {
+  if (modoLocal) {
+    mostrarToast(
+      "A exclusão de conta ainda não está disponível para este tipo de conta.",
+      "erro",
+    );
+    return;
+  }
+
   focoAnterior = document.activeElement;
 
   inputConfirmarExclusao.value = "";
@@ -821,10 +888,20 @@ mostrarFoto();
 
 onAuthStateChanged(auth, (usuario) => {
   if (!usuario) {
-    irParaLogin();
+    // Sem sessão no Firebase: só volta ao login se também não houver
+    // sessão local (conta criada pelo site).
+    if (!idUsuarioLocal()) {
+      irParaLogin();
+      return;
+    }
+
+    modoLocal = true;
+    configurarSegurancaLocal();
+    carregarPerfil();
     return;
   }
 
+  modoLocal = false;
   configurarSeguranca(usuario);
   carregarPerfil();
 });
